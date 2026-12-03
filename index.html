@@ -53,25 +53,25 @@
             position: relative;
             background: linear-gradient(
                 135deg,
-                rgba(255, 255, 255, 0.72) 0%,
-                rgba(255, 255, 255, 0.38) 50%,
-                rgba(255, 255, 255, 0.55) 100%
+                rgba(255, 255, 255, 0.62) 0%,
+                rgba(255, 255, 255, 0.34) 50%,
+                rgba(255, 255, 255, 0.48) 100%
             );
-            backdrop-filter: blur(32px) saturate(190%);
-            -webkit-backdrop-filter: blur(32px) saturate(190%);
+            backdrop-filter: blur(26px) saturate(190%);
+            -webkit-backdrop-filter: blur(26px) saturate(190%);
             
             /* Specular Edge Highlight (Pantulan cahaya pada tepi atas & kiri kaca) */
             border-top: 1.5px solid rgba(255, 255, 255, 0.95);
             border-left: 1.5px solid rgba(255, 255, 255, 0.85);
-            border-right: 1px solid rgba(255, 255, 255, 0.45);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+            border-right: 1px solid rgba(255, 255, 255, 0.5);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.4);
 
             /* Bayangan lembut berlapis + Inner Glow */
             box-shadow: 
-                0 25px 50px -12px rgba(14, 116, 144, 0.14),
-                0 8px 24px -6px rgba(59, 130, 246, 0.08),
-                inset 0 1px 1px 0 rgba(255, 255, 255, 0.9),
-                inset 0 -10px 25px -5px rgba(255, 255, 255, 0.35);
+                0 25px 50px -12px rgba(14, 116, 144, 0.16),
+                0 8px 24px -6px rgba(59, 130, 246, 0.1),
+                inset 0 1px 1px 0 rgba(255, 255, 255, 0.95),
+                inset 0 -10px 25px -5px rgba(255, 255, 255, 0.3);
             
             transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
             transform-style: preserve-3d;
@@ -225,8 +225,8 @@
             <div class="orb-1 absolute bottom-[12%] left-[12%] w-72 h-72 sm:w-96 sm:h-96 bg-gradient-to-tr from-teal-200/55 via-sky-200/50 to-transparent rounded-full filter blur-3xl"></div>
         </div>
 
-        <!-- Canvas Partikel Cahaya Melayang (Soft Floating Bokeh) -->
-        <canvas id="particle-canvas" class="absolute inset-0 w-full h-full opacity-70"></canvas>
+        <!-- Canvas Objek Geometris Kaca, Gelembung Glossy & Partikel Melayang Acak -->
+        <canvas id="particle-canvas" class="absolute inset-0 w-full h-full"></canvas>
     </div>
 
     <!-- =========================================================
@@ -382,10 +382,11 @@
                 }
             }, { passive: true });
 
-            // 3. Animasi Partikel Bokeh Cahaya Lembut di Background
+            // 3. Animasi Objek Melayang Acak (Gelembung Glossy, Squircle Kaca, Ring & Partikel Cahaya)
             const canvas = document.getElementById('particle-canvas');
             const ctx = canvas.getContext('2d');
-            let particles = [];
+            let floatingObjects = [];
+            let pointer = { x: null, y: null, active: false };
 
             function resizeCanvas() {
                 canvas.width = window.innerWidth;
@@ -394,67 +395,228 @@
             window.addEventListener('resize', resizeCanvas);
             resizeCanvas();
 
-            class LightParticle {
-                constructor() {
-                    this.reset();
+            // Pelacakan posisi kursor / sentuhan untuk interaksi dorongan lembut
+            window.addEventListener('mousemove', (e) => {
+                pointer.x = e.clientX;
+                pointer.y = e.clientY;
+                pointer.active = true;
+            });
+            window.addEventListener('mouseleave', () => {
+                pointer.active = false;
+            });
+            window.addEventListener('touchmove', (e) => {
+                if (e.touches.length > 0) {
+                    pointer.x = e.touches[0].clientX;
+                    pointer.y = e.touches[0].clientY;
+                    pointer.active = true;
+                }
+            }, { passive: true });
+            window.addEventListener('touchend', () => {
+                pointer.active = false;
+            });
+
+            // Helper menggambar Rounded Square (iOS Squircle)
+            function drawSquirclePath(ctx, size, radius) {
+                const half = size / 2;
+                ctx.beginPath();
+                ctx.moveTo(-half + radius, -half);
+                ctx.lineTo(half - radius, -half);
+                ctx.quadraticCurveTo(half, -half, half, -half + radius);
+                ctx.lineTo(half, half - radius);
+                ctx.quadraticCurveTo(half, half, half - radius, half);
+                ctx.lineTo(-half + radius, half);
+                ctx.quadraticCurveTo(-half, half, -half, half - radius);
+                ctx.lineTo(-half, -half + radius);
+                ctx.quadraticCurveTo(-half, -half, -half + radius, -half);
+                ctx.closePath();
+            }
+
+            class FloatingGlassObject {
+                constructor(type) {
+                    this.type = type; // 'bubble' | 'squircle' | 'ring' | 'bokeh'
+                    this.init();
                 }
 
-                reset() {
+                init() {
                     this.x = Math.random() * canvas.width;
                     this.y = Math.random() * canvas.height;
-                    this.radius = Math.random() * 4 + 1.5;
-                    this.speedX = (Math.random() - 0.5) * 0.45;
-                    this.speedY = (Math.random() - 0.5) * 0.45 - 0.15;
-                    this.alpha = Math.random() * 0.5 + 0.2;
-                    this.pulseSpeed = Math.random() * 0.015 + 0.005;
-                    this.pulsePhase = Math.random() * Math.PI * 2;
+                    
+                    // Arah gerak acak 360 derajat
+                    const angle = Math.random() * Math.PI * 2;
+                    const baseSpeed = this.type === 'bokeh' ? (0.35 + Math.random() * 0.55) : (0.25 + Math.random() * 0.45);
+                    this.vx = Math.cos(angle) * baseSpeed;
+                    this.vy = Math.sin(angle) * baseSpeed;
+                    this.baseVx = this.vx;
+                    this.baseVy = this.vy;
+
+                    // Ukuran bervariasi agar tampak berlapis-lapis di belakang card
+                    if (this.type === 'bubble') {
+                        this.size = 18 + Math.random() * 34;
+                    } else if (this.type === 'squircle') {
+                        this.size = 26 + Math.random() * 38;
+                    } else if (this.type === 'ring') {
+                        this.size = 22 + Math.random() * 36;
+                    } else {
+                        this.size = 6 + Math.random() * 14;
+                    }
+
+                    // Rotasi & gelombang mengambang acak
+                    this.rotation = Math.random() * Math.PI * 2;
+                    this.rotationSpeed = (Math.random() - 0.5) * 0.012;
+                    this.wobblePhase = Math.random() * Math.PI * 2;
+                    this.wobbleSpeed = 0.01 + Math.random() * 0.015;
+
+                    // Palet warna biru langit, cyan, dan indigo cerah ala iOS
+                    const palettes = [
+                        { r: 56, g: 189, b: 248 },  // Sky 400
+                        { r: 14, g: 165, b: 233 },  // Sky 500
+                        { r: 99, g: 102, b: 241 },  // Indigo 500
+                        { r: 34, g: 211, b: 238 },  // Cyan 400
+                        { r: 59, g: 130, b: 246 }   // Blue 500
+                    ];
+                    this.color = palettes[Math.floor(Math.random() * palettes.length)];
+                    this.alpha = 0.45 + Math.random() * 0.35;
                 }
 
                 update() {
-                    this.x += this.speedX;
-                    this.y += this.speedY;
-                    this.pulsePhase += this.pulseSpeed;
+                    this.wobblePhase += this.wobbleSpeed;
+                    this.rotation += this.rotationSpeed;
 
-                    // Wrap around layar
-                    if (this.x < -10) this.x = canvas.width + 10;
-                    if (this.x > canvas.width + 10) this.x = -10;
-                    if (this.y < -10) this.y = canvas.height + 10;
-                    if (this.y > canvas.height + 10) this.y = -10;
+                    // Gerakan melayang organik (drift acak lembut)
+                    const driftX = Math.cos(this.wobblePhase) * 0.15;
+                    const driftY = Math.sin(this.wobblePhase * 0.8) * 0.15;
+
+                    // Interaksi halus jika kursor/sentuhan mendekati objek
+                    if (pointer.active && pointer.x !== null && pointer.y !== null) {
+                        const dx = this.x - pointer.x;
+                        const dy = this.y - pointer.y;
+                        const dist = Math.hypot(dx, dy);
+                        const influenceRadius = 150;
+
+                        if (dist < influenceRadius && dist > 0) {
+                            const force = (1 - dist / influenceRadius) * 0.45;
+                            this.vx += (dx / dist) * force;
+                            this.vy += (dy / dist) * force;
+                            this.rotation += this.rotationSpeed * 2.5;
+                        }
+                    }
+
+                    // Perlahan kembali ke kecepatan melayang normal
+                    this.vx += (this.baseVx - this.vx) * 0.03;
+                    this.vy += (this.baseVy - this.vy) * 0.03;
+
+                    this.x += this.vx + driftX;
+                    this.y += this.vy + driftY;
+
+                    // Wrap-around layar mulus agar objek terus melintas di belakang card
+                    const margin = this.size + 30;
+                    if (this.x < -margin) this.x = canvas.width + margin;
+                    if (this.x > canvas.width + margin) this.x = -margin;
+                    if (this.y < -margin) this.y = canvas.height + margin;
+                    if (this.y > canvas.height + margin) this.y = -margin;
                 }
 
                 draw() {
-                    const currentAlpha = this.alpha * (0.65 + 0.35 * Math.sin(this.pulsePhase));
-                    ctx.beginPath();
-                    const gradient = ctx.createRadialGradient(
-                        this.x, this.y, 0,
-                        this.x, this.y, this.radius * 2.5
-                    );
-                    gradient.addColorStop(0, `rgba(255, 255, 255, ${currentAlpha})`);
-                    gradient.addColorStop(0.5, `rgba(186, 230, 253, ${currentAlpha * 0.6})`);
-                    gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                    const { r, g, b } = this.color;
+                    ctx.save();
+                    ctx.translate(this.x, this.y);
+                    ctx.rotate(this.rotation);
 
-                    ctx.fillStyle = gradient;
-                    ctx.arc(this.x, this.y, this.radius * 2.5, 0, Math.PI * 2);
-                    ctx.fill();
+                    if (this.type === 'bubble') {
+                        // Gelembung Kaca Glossy 3D dengan Kilau Putih
+                        const grad = ctx.createRadialGradient(
+                            -this.size * 0.3, -this.size * 0.3, this.size * 0.08,
+                            0, 0, this.size
+                        );
+                        grad.addColorStop(0, `rgba(255, 255, 255, ${this.alpha * 0.95})`);
+                        grad.addColorStop(0.45, `rgba(${r}, ${g}, ${b}, ${this.alpha * 0.38})`);
+                        grad.addColorStop(0.85, `rgba(${r}, ${g}, ${b}, ${this.alpha * 0.55})`);
+                        grad.addColorStop(1, `rgba(255, 255, 255, ${this.alpha * 0.85})`);
+
+                        ctx.beginPath();
+                        ctx.arc(0, 0, this.size, 0, Math.PI * 2);
+                        ctx.fillStyle = grad;
+                        ctx.fill();
+
+                        ctx.lineWidth = 1.2;
+                        ctx.strokeStyle = `rgba(255, 255, 255, ${this.alpha * 0.9})`;
+                        ctx.stroke();
+
+                        // Specular Highlight kecil di sisi kiri atas gelembung
+                        ctx.beginPath();
+                        ctx.ellipse(-this.size * 0.35, -this.size * 0.35, this.size * 0.22, this.size * 0.12, -Math.PI / 4, 0, Math.PI * 2);
+                        ctx.fillStyle = `rgba(255, 255, 255, ${this.alpha * 0.9})`;
+                        ctx.fill();
+
+                    } else if (this.type === 'squircle') {
+                        // iOS Rounded Square (Squircle) Kaca Buram
+                        const radius = this.size * 0.28;
+                        drawSquirclePath(ctx, this.size, radius);
+
+                        const grad = ctx.createLinearGradient(-this.size / 2, -this.size / 2, this.size / 2, this.size / 2);
+                        grad.addColorStop(0, `rgba(255, 255, 255, ${this.alpha * 0.75})`);
+                        grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${this.alpha * 0.28})`);
+                        grad.addColorStop(1, `rgba(255, 255, 255, ${this.alpha * 0.45})`);
+
+                        ctx.fillStyle = grad;
+                        ctx.fill();
+
+                        ctx.lineWidth = 1.5;
+                        ctx.strokeStyle = `rgba(255, 255, 255, ${this.alpha * 0.85})`;
+                        ctx.stroke();
+
+                    } else if (this.type === 'ring') {
+                        // Cincin Cahaya Kaca Melayang
+                        ctx.beginPath();
+                        ctx.arc(0, 0, this.size * 0.75, 0, Math.PI * 2);
+                        ctx.lineWidth = 3.5;
+                        const ringGrad = ctx.createLinearGradient(-this.size, -this.size, this.size, this.size);
+                        ringGrad.addColorStop(0, `rgba(255, 255, 255, ${this.alpha * 0.95})`);
+                        ringGrad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${this.alpha * 0.65})`);
+                        ringGrad.addColorStop(1, `rgba(255, 255, 255, ${this.alpha * 0.4})`);
+                        ctx.strokeStyle = ringGrad;
+                        ctx.stroke();
+
+                    } else {
+                        // Titik Cahaya Bokeh Lembut
+                        const pulse = 0.75 + 0.25 * Math.sin(this.wobblePhase * 1.5);
+                        const bokehGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, this.size * 1.6);
+                        bokehGrad.addColorStop(0, `rgba(255, 255, 255, ${this.alpha * pulse})`);
+                        bokehGrad.addColorStop(0.45, `rgba(${r}, ${g}, ${b}, ${this.alpha * 0.55 * pulse})`);
+                        bokehGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+
+                        ctx.beginPath();
+                        ctx.arc(0, 0, this.size * 1.6, 0, Math.PI * 2);
+                        ctx.fillStyle = bokehGrad;
+                        ctx.fill();
+                    }
+
+                    ctx.restore();
                 }
             }
 
-            // Buat partikel sesuai ukuran layar
-            const particleCount = window.innerWidth < 640 ? 22 : 38;
-            for (let i = 0; i < particleCount; i++) {
-                particles.push(new LightParticle());
+            // Inisialisasi ~24 objek beragam agar melayang bebas & terlihat di balik card
+            const objectTypes = [
+                'bubble', 'bubble', 'bubble', 'bubble', 'bubble', 'bubble',
+                'squircle', 'squircle', 'squircle', 'squircle', 'squircle',
+                'ring', 'ring', 'ring', 'ring',
+                'bokeh', 'bokeh', 'bokeh', 'bokeh', 'bokeh', 'bokeh', 'bokeh', 'bokeh', 'bokeh'
+            ];
+            const totalObjects = window.innerWidth < 640 ? 18 : objectTypes.length;
+            for (let i = 0; i < totalObjects; i++) {
+                floatingObjects.push(new FloatingGlassObject(objectTypes[i % objectTypes.length]));
             }
 
-            function animateParticles() {
+            function animateFloatingBackground() {
                 ctx.clearRect(0, 0, canvas.width, canvas.height);
-                for (let p of particles) {
-                    p.update();
-                    p.draw();
+                for (let obj of floatingObjects) {
+                    obj.update();
+                    obj.draw();
                 }
-                requestAnimationFrame(animateParticles);
+                requestAnimationFrame(animateFloatingBackground);
             }
 
-            animateParticles();
+            animateFloatingBackground();
         });
     </script>
 </body>
